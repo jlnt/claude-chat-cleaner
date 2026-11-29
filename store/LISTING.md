@@ -28,8 +28,10 @@ Unofficial tool, not affiliated with Anthropic.
 **Language:** English
 
 **Images:** `screenshot-1-preview.png`, `screenshot-2-deleted.png` (1280x800),
-`promo-small-440x280.png` (small promo tile).  The store icon is
-`extension/icons/icon128.png`.
+`promo-small-440x280.png` (small promo tile).
+
+**Store icon:** `icon-128.png` (96x96 artwork with 16px transparent padding,
+per the store's guidelines).
 
 ## Privacy practices
 

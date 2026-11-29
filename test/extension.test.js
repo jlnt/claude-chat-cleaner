@@ -1,17 +1,13 @@
 // End-to-end test: loads the extension into headless Chromium and drives it
 // against a mocked claude.ai (no real network, no account needed).
-// Usage: npm test
+// Usage: node test/extension.test.js
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { chromium } = require('playwright');
+const { EXT, DAY_MS, uuid, openShadowCopy, launch } = require('./harness');
 
-const EXT = path.join(__dirname, '..', 'extension');
-const DAY_MS = 86400000;
-const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
-const ORG = uuid(999999);
+// A strict policy, to check the panel does not depend on the page's.
+const CSP = "default-src 'self'; style-src 'self'; script-src 'self'; require-trusted-types-for 'script'";
 
 // 230 chats, one per day of age; every 10th pinned, every 7th in a project,
 // plus one with a malformed id that must never be listed or requested.
@@ -28,64 +24,8 @@ function makeChats() {
   return chats;
 }
 
-async function launch(extDir) {
-  const chats = makeChats();
-  const state = { chats, deleted: [], foreign: [], rateLimitNext: true };
-  const context = await chromium.launchPersistentContext('', {
-    channel: 'chromium',
-    headless: true,
-    args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
-  });
-  await context.route('**/*', (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    if (url.origin === 'https://example.com') {
-      return route.fulfill({ contentType: 'text/html', body: 'another site' });
-    }
-    if (url.origin !== 'https://claude.ai') {
-      state.foreign.push(req.url());
-      return route.abort();
-    }
-    if (url.pathname === '/api/organizations') {
-      return route.fulfill({ json: [{ uuid: ORG, name: 'Test', capabilities: ['chat'] }] });
-    }
-    const m = url.pathname.match(new RegExp(`^/api/organizations/${ORG}/chat_conversations(?:/(.+))?$`));
-    if (m && req.method() === 'GET') {
-      // Serve smaller pages than requested, to exercise pagination.
-      const offset = Number(url.searchParams.get('offset'));
-      const live = chats.filter((c) => !state.deleted.includes(c.uuid));
-      return route.fulfill({ json: live.slice(offset, offset + 50) });
-    }
-    if (m && req.method() === 'DELETE') {
-      if (state.rateLimitNext) {
-        state.rateLimitNext = false;
-        return route.fulfill({ status: 429, headers: { 'retry-after': '1' }, body: '' });
-      }
-      state.deleted.push(m[1]);
-      return route.fulfill({ status: 204, body: '' });
-    }
-    return route.fulfill({
-      contentType: 'text/html',
-      body: '<html><body>mock claude.ai</body></html>',
-      headers: {
-        'content-security-policy':
-          "default-src 'self'; style-src 'self'; script-src 'self'; require-trusted-types-for 'script'",
-      },
-    });
-  });
-  const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
-  const clickToolbarButton = () =>
-    worker.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      chrome.action.onClicked.dispatch(tab);
-    });
-  const page = await context.newPage();
-  page.on('dialog', (d) => d.accept());
-  return { context, page, state, clickToolbarButton, panel: page.locator('#claude-chat-cleaner') };
-}
-
 async function testShippedExtension() {
-  const { context, page, panel, clickToolbarButton } = await launch(EXT);
+  const { context, page, panel, clickToolbarButton } = await launch({ extDir: EXT, chats: makeChats(), csp: CSP });
   try {
     await page.goto('https://example.com/');
     await clickToolbarButton();
@@ -107,17 +47,12 @@ async function testShippedExtension() {
   }
 }
 
-// Playwright cannot see inside a closed shadow root, so the flow test runs on
-// a copy of the extension with the root opened; nothing else differs.
 async function testPreviewAndDelete() {
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-cleaner-'));
-  fs.cpSync(EXT, copy, { recursive: true });
-  const file = path.join(copy, 'cleaner.js');
-  const source = fs.readFileSync(file, 'utf8');
-  assert.ok(source.includes("mode: 'closed'"));
-  fs.writeFileSync(file, source.replace("mode: 'closed'", "mode: 'open'"));
-
-  const { context, page, panel, state, clickToolbarButton } = await launch(copy);
+  const copy = openShadowCopy();
+  const chats = makeChats();
+  const { context, page, panel, state, clickToolbarButton } = await launch({
+    extDir: copy, chats, csp: CSP, rateLimitFirstDelete: true,
+  });
   try {
     await page.goto('https://claude.ai/');
     await clickToolbarButton();
@@ -130,7 +65,7 @@ async function testPreviewAndDelete() {
     await page.waitForTimeout(500);
     assert.strictEqual(await panel.locator('.item').count(), 0, 'synthetic click must be ignored');
 
-    const expected = state.chats
+    const expected = chats
       .filter((c, i) => i > 30 && i < 230 && !c.is_starred && !c.project_uuid)
       .map((c) => c.uuid);
 

@@ -8,11 +8,11 @@ Pick an age in days, preview the matching chats, untick any you want to keep, th
 Pinned (starred) chats are always kept. Chats inside projects are kept unless you tick the box.
 Nothing is deleted until you press **Delete** and confirm. Deletion is permanent.
 
-## Chrome extension (`extension/`)
+## Install
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and choose the `extension` folder.
-3. Open a claude.ai tab and click the toolbar button. Click again to close the panel.
+Download `claude-chat-cleaner-<version>.zip` from the [releases page], unzip it somewhere permanent, and in `chrome://extensions` enable **Developer mode** and **Load unpacked** the folder.
+
+Then open a claude.ai tab and click the toolbar button. Click again to close the panel.
 
 Security design:
 
@@ -37,18 +37,23 @@ This uses the private, undocumented endpoints the claude.ai web app itself uses.
 
 ## Development
 
-```bash
-npm install
+```
+node test/extension.test.js    # end to end, against a mocked claude.ai; needs Playwright
+scripts/package.sh out.zip     # --store: Chrome Web Store build; needs jq & zip
+node scripts/store-assets.js   # store images
+node scripts/render-icons.js   # icon PNGs from extension/icons/icon.svg
 ```
 
-```bash
-npm test
-```
+The test and the image scripts need Playwright, which is deliberately not a declared dependency: install it wherever you run them (`npm install --no-save playwright`), or set `PLAYWRIGHT_DIR` to a `node_modules` that has it.
 
-The test loads the extension into headless Chromium and drives it against a mocked claude.ai; it needs no account and makes no real requests.
+To release, change the version in `extension/manifest.json` and push to `main`: CI publishes the release, tagged `v<version>`, with both zips. Other builds of `main` are versioned `<last version>.<CI run number>` and replace the rolling `latest` pre-release.
 
-The icons are rendered from `extension/icons/icon.svg` with `npm run icons`.
+The published zips are built in a CI job that runs no third-party code: only `bash`, `jq` and `zip` on a fresh checkout. Playwright runs in a separate job with read-only access. GitHub Actions are pinned to commit hashes.
+
+The store listing text is in [store/LISTING.md](store/LISTING.md), and the privacy policy in [PRIVACY.md](PRIVACY.md).
 
 ## Licence
 
 MIT
+
+[releases page]: https://github.com/jlnt/claude-chat-cleaner/releases

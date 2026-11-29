@@ -6,6 +6,7 @@
 // node_modules if it isn't resolvable from here).
 'use strict';
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const { createRequire } = require('module');
@@ -17,6 +18,47 @@ const DAY_MS = 86400000;
 const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
 const ORG = uuid(999999);
 const CHATS_PATH = new RegExp(`^/api/organizations/${ORG}/chat_conversations(?:/(.+))?$`);
+
+// A free local port, for the browser's debugging endpoint.
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+// A bare DevTools-protocol client for the browser target.
+async function connectToBrowser(port) {
+  const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('cannot connect to the browser'));
+  });
+  const pending = new Map();
+  let lastId = 0;
+  ws.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    const waiter = pending.get(msg.id);
+    if (!waiter) return;
+    pending.delete(msg.id);
+    if (msg.error) waiter.reject(new Error(msg.error.message));
+    else waiter.resolve(msg.result);
+  };
+  return {
+    send: (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = ++lastId;
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      }),
+    close: () => ws.close(),
+  };
+}
 
 // Playwright cannot see inside the panel's closed shadow root, so anything
 // that drives the panel uses a temporary copy of the extension with the root
@@ -46,10 +88,15 @@ async function launch({
   csp, rateLimitFirstDelete = false, contextOptions = {},
 }) {
   const state = { deleted: [], foreign: [], rateLimitNext: rateLimitFirstDelete };
+  const port = await freePort();
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
-    args: ['--no-sandbox', `--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
+    args: [
+      '--no-sandbox', `--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`,
+      // For clickToolbarButton() below.
+      '--enable-unsafe-extension-debugging', `--remote-debugging-port=${port}`,
+    ],
     ...contextOptions,
   });
   await context.route('**/*', (route) => {
@@ -87,12 +134,20 @@ async function launch({
     });
   });
   const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
-  const clickToolbarButton = () =>
-    worker.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      chrome.action.onClicked.dispatch(tab);
-    });
+  const extensionId = new URL(worker.url()).host;
   const page = await context.newPage();
+
+  // A real click on the toolbar button of the page's tab, as far as Chrome is
+  // concerned: it is what grants activeTab.  Only a browser-level debugging
+  // session may do this, and Playwright offers none for a persistent
+  // context, hence this minimal second connection.
+  const browserSession = await connectToBrowser(port);
+  context.on('close', () => browserSession.close());
+  const clickToolbarButton = async () => {
+    const { targetInfos } = await browserSession.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+    const tab = targetInfos.find((t) => t.url === page.url());
+    await browserSession.send('Extensions.triggerAction', { id: extensionId, targetId: tab.targetId });
+  };
   page.on('dialog', (d) => d.accept());
   return { context, page, state, clickToolbarButton, panel: page.locator('#claude-chat-cleaner') };
 }

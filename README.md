@@ -16,8 +16,9 @@ Then open a claude.ai tab and click the toolbar button. Click again to close the
 
 Security design:
 
-- Host permission is `https://claude.ai/*` only; the only other permission is `scripting`.
-- Nothing runs on the page until you click the toolbar button.
+- No host permissions: the extension has no standing access to any site, claude.ai included. Clicking the toolbar button grants it that one tab until the tab navigates away (`activeTab`).
+- The toolbar button is only enabled on claude.ai, and the click handler checks the tab's address again before doing anything.
+- Chrome shows no permission warning at install.
 - The code runs in Chrome's isolated world and the panel sits in a closed shadow root, so page scripts cannot read or alter it.
 - Buttons ignore script-generated events.
 - It only calls claude.ai's own API using the tab's existing session, refuses redirects, and validates server-supplied IDs before using them in a URL.

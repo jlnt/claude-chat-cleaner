@@ -9,8 +9,9 @@ settings, history or logs.
 logged-in tab, to list your chats and delete the ones you select.  It makes
 no request to any other server, and has no analytics.
 
-**What it can access.**  Only claude.ai, and only after you click its toolbar
-button on a claude.ai tab.  There it reads the list of your chats (title,
+**What it can access.**  Nothing until you click its toolbar button, which is
+only enabled on claude.ai; the click gives it access to that one tab.  There
+it reads the list of your chats (title,
 last-activity date, whether pinned, whether in a project) to show you what
 would be deleted.  It does not read the content of your chats.  It has no
 access to other websites, your browsing history, or other extensions.

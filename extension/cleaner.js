@@ -39,6 +39,8 @@
     return;
   }
 
+  // background.js already checked the tab's address; this is for the case
+  // where the file is pasted into a console instead.
   if (location.origin !== 'https://claude.ai' || window.top !== window) return;
 
   // ---------------------------------------------------------------- API ----

@@ -126,15 +126,15 @@
   const isPinned = (chat) => chat.is_starred === true;
   const inProject = (chat) => Boolean(chat.project_uuid || chat.project);
 
-  function pickCandidates(chats, days, includeProjects) {
+  function pickCandidates(chats, days, { keepPinned, keepProjects }) {
     const cutoff = Date.now() - days * DAY_MS;
     const out = { candidates: [], pinned: 0, recent: 0, project: 0, undated: 0 };
     for (const chat of chats) {
       const when = lastActivity(chat).getTime();
-      if (isPinned(chat)) out.pinned++;
-      else if (Number.isNaN(when)) out.undated++;
+      if (Number.isNaN(when)) out.undated++;
       else if (when >= cutoff) out.recent++;
-      else if (inProject(chat) && !includeProjects) out.project++;
+      else if (keepPinned && isPinned(chat)) out.pinned++;
+      else if (keepProjects && inProject(chat)) out.project++;
       else out.candidates.push(chat);
     }
     out.candidates.sort((a, b) => lastActivity(a) - lastActivity(b));
@@ -187,7 +187,8 @@
   root.adoptedStyleSheets = [sheet];
 
   const daysInput = h('input', { type: 'number', min: 0, value: 30 });
-  const projectsBox = h('input', { type: 'checkbox' });
+  const keepPinnedBox = h('input', { type: 'checkbox', checked: true });
+  const keepProjectsBox = h('input', { type: 'checkbox', checked: true });
   const previewBtn = h('button', { onclick: preview }, 'Preview');
   const deleteBtn = h('button', { class: 'danger', disabled: true, onclick: runDelete }, 'Delete');
   const selectAllBtn = h('button', { disabled: true, onclick: toggleAll }, 'Select all / none');
@@ -199,8 +200,9 @@
       h('div', { class: 'head' },
         h('b', {}, 'Chat cleaner'),
         h('button', { class: 'x', title: 'Close', onclick: () => host.remove() }, '✕')),
-      h('div', { class: 'row' }, 'Delete non-pinned chats inactive for', daysInput, 'days'),
-      h('label', { class: 'row' }, projectsBox, 'Also delete chats that belong to a project'),
+      h('div', { class: 'row' }, 'Delete chats inactive for', daysInput, 'days'),
+      h('label', { class: 'row' }, keepPinnedBox, 'Keep pinned chats'),
+      h('label', { class: 'row' }, keepProjectsBox, 'Keep chats that belong to a project'),
       h('div', { class: 'row' }, previewBtn, selectAllBtn, deleteBtn),
       status,
       list));
@@ -247,7 +249,10 @@
     try {
       org = org || (await findOrg());
       const chats = await listChats(org.uuid, (n) => setStatus(`Loading chats… ${n}`));
-      const picked = pickCandidates(chats, days, projectsBox.checked);
+      const picked = pickCandidates(chats, days, {
+        keepPinned: keepPinnedBox.checked,
+        keepProjects: keepProjectsBox.checked,
+      });
       const now = Date.now();
       rows = picked.candidates.map((chat) => {
         const box = h('input', { type: 'checkbox', checked: true, onchange: refreshDeleteBtn });
@@ -259,8 +264,8 @@
       });
       list.append(...rows.map((r) => r.el));
       const kept = [
-        `${picked.pinned} pinned`,
         `${picked.recent} active in the last ${plural(days, 'day')}`,
+        picked.pinned ? `${picked.pinned} pinned` : '',
         picked.project ? `${picked.project} in projects` : '',
         picked.undated ? `${picked.undated} with no date` : '',
       ].filter(Boolean).join(', ');

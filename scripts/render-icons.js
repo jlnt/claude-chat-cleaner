@@ -1,9 +1,9 @@
 // Renders extension/icons/icon.svg to the PNG sizes Chrome uses.
-// Usage: npm run icons
+// Usage: node scripts/render-icons.js
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
+const { chromium } = require('../test/harness');
 
 const dir = path.join(__dirname, '..', 'extension', 'icons');
 const svg = fs.readFileSync(path.join(dir, 'icon.svg'), 'utf8');

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Claude Chat Cleaner",
-  "version": "1.0.1",
-  "description": "Bulk-delete old, non-pinned chats on claude.ai. Runs only on claude.ai, and only when you click the toolbar button.",
+  "version": "1.1.1",
+  "description": "Bulk-delete old chats on claude.ai.",
   "minimum_chrome_version": "111",
   "permissions": [
     "scripting"

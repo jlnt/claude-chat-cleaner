@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Claude Chat Cleaner",
+  "version": "1.0.1",
+  "description": "Bulk-delete old, non-pinned chats on claude.ai. Runs only on claude.ai, and only when you click the toolbar button.",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://claude.ai/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Claude Chat Cleaner (open a claude.ai tab, then click)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

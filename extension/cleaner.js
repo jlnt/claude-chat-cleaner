@@ -32,10 +32,12 @@
   const DELETE_PAUSE_MS = 150;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  // Clicking the toolbar button again closes the panel.
-  const existing = document.getElementById(PANEL_ID);
-  if (existing) {
-    existing.remove();
+  // Clicking the toolbar button again closes the panel.  Each click runs this
+  // file afresh in the same isolated world, so the open panel leaves its
+  // close function on that world's global object (which the page cannot see).
+  const CLOSE_KEY = '__claudeChatCleanerClose';
+  if (globalThis[CLOSE_KEY]) {
+    globalThis[CLOSE_KEY]();
     return;
   }
 
@@ -45,7 +47,22 @@
 
   // ---------------------------------------------------------------- API ----
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Closing the panel aborts this: requests in flight are cancelled, loops
+  // stop, and nothing keeps running or holding memory afterwards.
+  const closing = new AbortController();
+
+  const sleep = (ms) =>
+    new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(closing.signal.reason);
+      };
+      const timer = setTimeout(() => {
+        closing.signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      closing.signal.addEventListener('abort', onAbort, { once: true });
+    });
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   // Ids come from the server; never let anything but a UUID into a URL path.
@@ -63,6 +80,7 @@
       credentials: 'include',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
+      signal: closing.signal,
       headers: { 'content-type': 'application/json' },
       ...options,
     });
@@ -106,7 +124,14 @@
       let added = 0;
       for (const chat of page) {
         if (chat && UUID.test(chat.uuid) && !seen.has(chat.uuid)) {
-          seen.set(chat.uuid, chat);
+          // Keep only the fields used, not the whole record.
+          seen.set(chat.uuid, {
+            uuid: chat.uuid,
+            name: typeof chat.name === 'string' ? chat.name : '',
+            lastActivity: Date.parse(chat.updated_at || chat.created_at),
+            pinned: chat.is_starred === true,
+            inProject: Boolean(chat.project_uuid || chat.project),
+          });
           added++;
         }
       }
@@ -124,22 +149,17 @@
 
   // ------------------------------------------------------------- Filter ----
 
-  const lastActivity = (chat) => new Date(chat.updated_at || chat.created_at || NaN);
-  const isPinned = (chat) => chat.is_starred === true;
-  const inProject = (chat) => Boolean(chat.project_uuid || chat.project);
-
   function pickCandidates(chats, days, { keepPinned, keepProjects }) {
     const cutoff = Date.now() - days * DAY_MS;
     const out = { candidates: [], pinned: 0, recent: 0, project: 0, undated: 0 };
     for (const chat of chats) {
-      const when = lastActivity(chat).getTime();
-      if (Number.isNaN(when)) out.undated++;
-      else if (when >= cutoff) out.recent++;
-      else if (keepPinned && isPinned(chat)) out.pinned++;
-      else if (keepProjects && inProject(chat)) out.project++;
+      if (Number.isNaN(chat.lastActivity)) out.undated++;
+      else if (chat.lastActivity >= cutoff) out.recent++;
+      else if (keepPinned && chat.pinned) out.pinned++;
+      else if (keepProjects && chat.inProject) out.project++;
       else out.candidates.push(chat);
     }
-    out.candidates.sort((a, b) => lastActivity(a) - lastActivity(b));
+    out.candidates.sort((a, b) => a.lastActivity - b.lastActivity);
     return out;
   }
 
@@ -201,7 +221,7 @@
     h('div', { class: 'panel' },
       h('div', { class: 'head' },
         h('b', {}, 'Chat cleaner'),
-        h('button', { class: 'x', title: 'Close', onclick: () => host.remove() }, '✕')),
+        h('button', { class: 'x', title: 'Close', onclick: close }, '✕')),
       h('div', { class: 'row' }, 'Delete chats inactive for', daysInput, 'days'),
       h('label', { class: 'row' }, keepPinnedBox, 'Keep pinned chats'),
       h('label', { class: 'row' }, keepProjectsBox, 'Keep chats that belong to a project'),
@@ -213,6 +233,14 @@
   let org = null;
   let rows = []; // { chat, box, el }
   let busy = false;
+
+  function close() {
+    closing.abort();
+    host.remove();
+    rows = [];
+    delete globalThis[CLOSE_KEY];
+  }
+  globalThis[CLOSE_KEY] = close;
 
   function setStatus(text, isError = false) {
     status.textContent = text;
@@ -258,9 +286,9 @@
       const now = Date.now();
       rows = picked.candidates.map((chat) => {
         const box = h('input', { type: 'checkbox', checked: true, onchange: refreshDeleteBtn });
-        const age = Math.floor((now - lastActivity(chat)) / DAY_MS);
+        const age = Math.floor((now - chat.lastActivity) / DAY_MS);
         const el = h('label', { class: 'item' }, box,
-          h('span', { class: 'name', title: chat.name || '' }, chat.name || '(untitled)'),
+          h('span', { class: 'name', title: chat.name }, chat.name || '(untitled)'),
           h('span', { class: 'age' }, `${age}d`));
         return { chat, box, el };
       });
@@ -276,6 +304,7 @@
         `${rows.length} match and are listed below, oldest first.\nKept: ${kept}.`
       );
     } catch (err) {
+      if (closing.signal.aborted) return;
       console.error('[chat cleaner]', err);
       setStatus(String(err.message || err), true);
     } finally {
@@ -292,21 +321,23 @@
     let failed = 0;
     const queue = [...todo];
     const worker = async () => {
-      for (let row; (row = queue.shift()); ) {
+      for (let row; !closing.signal.aborted && (row = queue.shift()); ) {
         try {
           await deleteChat(org.uuid, row.chat.uuid);
           row.el.remove();
           rows.splice(rows.indexOf(row), 1);
           done++;
         } catch (err) {
+          if (closing.signal.aborted) return;
           console.error('[chat cleaner]', row.chat.name, err);
           failed++;
         }
         setStatus(`Deleting… ${done + failed}/${todo.length}`);
-        await sleep(DELETE_PAUSE_MS);
+        await sleep(DELETE_PAUSE_MS).catch(() => {});
       }
     };
     await Promise.all(Array.from({ length: DELETE_WORKERS }, worker));
+    if (closing.signal.aborted) return;
     setBusy(false);
     setStatus(
       `Deleted ${plural(done, 'chat')}.` +

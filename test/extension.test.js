@@ -105,11 +105,47 @@ async function testPreviewAndDelete() {
   }
 }
 
+// Closing the panel mid-run must stop the deletion, and leave nothing behind
+// that keeps working.
+async function testCloseStopsWork() {
+  const copy = openShadowCopy();
+  const { context, page, panel, state, clickToolbarButton } = await launch({
+    extDir: copy, chats: makeChats(), csp: CSP,
+  });
+  try {
+    await page.goto('https://claude.ai/');
+    await clickToolbarButton();
+    await panel.locator('input[type=number]').fill('0');
+    await panel.getByText('Preview').click();
+    await panel.locator('.item').first().waitFor();
+    const listed = await panel.locator('.item').count();
+    await panel.locator('button.danger').click();
+    await panel.getByText(/Deleting… [3-9]\//).waitFor();
+    await panel.locator('button.x').click();
+    await panel.waitFor({ state: 'detached' });
+    await page.waitForTimeout(300); // requests already on the wire may land
+    const afterClose = state.deleted.length;
+    await page.waitForTimeout(1500);
+    assert.strictEqual(state.deleted.length, afterClose, 'deletion must stop when the panel closes');
+    assert.ok(afterClose < listed);
+
+    // The toolbar button opens a fresh panel afterwards.
+    await clickToolbarButton();
+    await panel.waitFor({ state: 'attached' });
+    assert.strictEqual(await panel.locator('.item').count(), 0);
+  } finally {
+    await context.close();
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   await testShippedExtension();
   console.log('ok - only injects on claude.ai, closed shadow root, toggles');
   await testPreviewAndDelete();
   console.log('ok - preview, selection, delete, retry, no foreign requests');
+  await testCloseStopsWork();
+  console.log('ok - closing the panel stops the work');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

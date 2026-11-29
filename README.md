@@ -12,12 +12,12 @@ Nothing is deleted until you press **Delete** and confirm. Deletion is permanent
 
 Download `claude-chat-cleaner-<version>.zip` from the [releases page], unzip it somewhere permanent, and in `chrome://extensions` enable **Developer mode** and **Load unpacked** the folder.
 
-Then open a claude.ai tab and click the toolbar button. Click again to close the panel.
+Then open a claude.ai tab and click the toolbar button. Click again to close the panel. Clicking it on any other site opens claude.ai in a new tab.
 
 Security design:
 
 - No host permissions: the extension has no standing access to any site, claude.ai included. Clicking the toolbar button grants it that one tab until the tab navigates away (`activeTab`).
-- The toolbar button is only enabled on claude.ai, and the click handler checks the tab's address again before doing anything.
+- The only permissions are `activeTab` and `scripting`. The click handler checks the tab's address: on claude.ai it shows the panel, anywhere else it only opens claude.ai in a new tab.
 - Chrome shows no permission warning at install.
 - The code runs in Chrome's isolated world and the panel sits in a closed shadow root, so page scripts cannot read or alter it.
 - Buttons ignore script-generated events.

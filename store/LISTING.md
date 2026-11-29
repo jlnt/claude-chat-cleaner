@@ -44,19 +44,13 @@ Bulk-delete the user's own old chats on claude.ai, after a preview.
 **Justification for `activeTab`:**
 
 ```
-When the user clicks the toolbar button on a claude.ai tab, the extension shows its panel in that tab, which lists and deletes the user's own chats. The extension requests no host permissions.
+When the user clicks the toolbar button on a claude.ai tab, the extension shows its panel in that tab, which lists and deletes the user's own chats. On any other site the click only opens claude.ai in a new tab. The extension requests no host permissions.
 ```
 
 **Justification for `scripting`:**
 
 ```
 Used once per click of the toolbar button, to show the extension's panel in the current claude.ai tab. No code is injected at any other time.
-```
-
-**Justification for `declarativeContent`:**
-
-```
-Enables the toolbar button on claude.ai tabs only, so the extension cannot be invoked on any other site.
 ```
 
 **Host permissions:** none requested.

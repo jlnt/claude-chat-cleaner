@@ -27,10 +27,16 @@ function makeChats() {
 async function testShippedExtension() {
   const { context, page, panel, clickToolbarButton } = await launch({ extDir: EXT, chats: makeChats(), csp: CSP });
   try {
+    // On another site, the button opens claude.ai in a new tab, and touches
+    // neither page.
     await page.goto('https://example.com/');
-    await clickToolbarButton();
+    const [opened] = await Promise.all([context.waitForEvent('page'), clickToolbarButton()]);
+    await opened.waitForURL('https://claude.ai/');
     await page.waitForTimeout(500);
     assert.strictEqual(await panel.count(), 0, 'must not inject outside claude.ai');
+    assert.strictEqual(await opened.locator('#claude-chat-cleaner').count(), 0,
+                       'must not inject without a click on that tab');
+    await opened.close();
 
     await page.goto('https://claude.ai/');
     await clickToolbarButton();
@@ -141,7 +147,7 @@ async function testCloseStopsWork() {
 
 (async () => {
   await testShippedExtension();
-  console.log('ok - only injects on claude.ai, closed shadow root, toggles');
+  console.log('ok - opens claude.ai from other sites, only injects on claude.ai, closed shadow root, toggles');
   await testPreviewAndDelete();
   console.log('ok - preview, selection, delete, retry, no foreign requests');
   await testCloseStopsWork();

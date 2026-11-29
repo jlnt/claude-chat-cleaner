@@ -134,6 +134,9 @@ async function launch({
     });
   });
   const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
+  // The worker target shows up before its script has run; a click in that
+  // window would be lost.  Evaluating in it waits for the script.
+  await worker.evaluate(() => chrome.runtime.id);
   const extensionId = new URL(worker.url()).host;
   const page = await context.newPage();
 
@@ -143,9 +146,9 @@ async function launch({
   // context, hence this minimal second connection.
   const browserSession = await connectToBrowser(port);
   context.on('close', () => browserSession.close());
-  const clickToolbarButton = async () => {
+  const clickToolbarButton = async (onPage = page) => {
     const { targetInfos } = await browserSession.send('Target.getTargets', { filter: [{ type: 'tab' }] });
-    const tab = targetInfos.find((t) => t.url === page.url());
+    const tab = targetInfos.find((t) => t.url === onPage.url());
     await browserSession.send('Extensions.triggerAction', { id: extensionId, targetId: tab.targetId });
   };
   page.on('dialog', (d) => d.accept());
